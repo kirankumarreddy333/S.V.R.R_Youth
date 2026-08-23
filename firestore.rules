@@ -1,0 +1,100 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Function to check if a user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Function to get the current user's role from the 'users' collection
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    
+    // Role Checks
+    function isSuperAdmin() {
+      return isAuthenticated() && getUserRole() == 'SUPER_ADMIN';
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && (getUserRole() == 'ADMIN' || isSuperAdmin());
+    }
+    
+    function isTreasurer() {
+      return isAuthenticated() && (getUserRole() == 'TREASURER' || isSuperAdmin());
+    }
+    
+    function isVolunteer() {
+      return isAuthenticated() && (getUserRole() == 'VOLUNTEER' || isAdmin() || isTreasurer());
+    }
+
+    function isViewer() {
+      return isAuthenticated() && (getUserRole() == 'VIEWER' || isVolunteer());
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Users Collection - users can read their own data, Super Admins can manage all
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isSuperAdmin());
+      allow write: if isSuperAdmin();
+    }
+
+    // Donations & Expenses (Financial Data) - Treasurers and Super Admins only
+    match /donations/{donationId} {
+      allow read: if isTreasurer() || isAdmin(); // Admins might need to view totals
+      allow write: if isTreasurer();
+    }
+    
+    match /expenses/{expenseId} {
+      allow read: if isTreasurer() || isAdmin();
+      allow write: if isTreasurer();
+    }
+    
+    match /budgets/{budgetId} {
+      allow read: if isTreasurer() || isAdmin();
+      allow write: if isTreasurer();
+    }
+
+    // Event Content (Programs, Members, Albums, etc) - Admins manage, Viewers can read
+    match /programs/{programId} {
+      allow read: if true; // Publicly readable for the website
+      allow write: if isAdmin();
+    }
+
+    match /members/{memberId} {
+      allow read: if true; // Publicly readable
+      allow write: if isAdmin();
+    }
+    
+    match /collectors/{collectorId} {
+      allow read: if isTreasurer() || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /albums/{albumId} {
+      allow read: if true; // Publicly readable
+      allow write: if isAdmin();
+      
+      match /photos/{photoId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+    }
+    
+    match /settings/{settingId} {
+      allow read: if true; // Publicly readable (e.g. Ganesh mode toggle)
+      allow write: if isSuperAdmin();
+    }
+    
+    match /auditLogs/{logId} {
+      allow read: if isSuperAdmin();
+      allow write: if isAuthenticated(); // Allow system to write logs
+    }
+  }
+}

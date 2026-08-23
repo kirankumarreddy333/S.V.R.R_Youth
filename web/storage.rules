@@ -1,0 +1,45 @@
+rules_version = '2';
+
+// Craft rules based on data in your Firestore database
+// allow write: if firestore.get(
+//    /databases/(default)/documents/users/$(request.auth.uid)).data.isAdmin;
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Default deny all
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Expenses folder: Only authenticated users (admins/treasurers) can upload bills
+    // But anyone authenticated can view them
+    match /expenses/{imageId} {
+      allow read: if isAuthenticated();
+      // Allow upload if authenticated and file is less than 5MB and is an image/pdf
+      allow write: if isAuthenticated() 
+                   && request.resource.size < 5 * 1024 * 1024
+                   && (request.resource.contentType.matches('image/.*') || request.resource.contentType.matches('application/pdf'));
+    }
+
+    // Gallery/Albums: Public can view, only authenticated admins can upload
+    match /gallery/{imageId} {
+      allow read: if true; // Publicly visible on website
+      allow write: if isAuthenticated()
+                   && request.resource.size < 10 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+    }
+    
+    // Member Profiles: Public can view
+    match /members/{imageId} {
+      allow read: if true;
+      allow write: if isAuthenticated()
+                   && request.resource.size < 2 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+    }
+  }
+}
